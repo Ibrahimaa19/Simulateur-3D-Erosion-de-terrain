@@ -14,3 +14,9 @@ add_executable(heat_column_tests test-heat-column.cpp)
 target_link_libraries(heat_column_tests PRIVATE erosion_core)
 
 add_test(NAME heat_column_tests COMMAND heat_column_tests)
+
+add_executable(day_night_tests test-day-night.cpp)
+
+target_link_libraries(day_night_tests PRIVATE erosion_core)
+
+add_test(NAME day_night_tests COMMAND day_night_tests)

@@ -24,6 +24,10 @@ add_library(erosion_core STATIC
     src/stb_impl.cpp
 )
 
+add_executable(day_night src/day-night.cpp)
+
+target_link_libraries(day_night PRIVATE erosion_core)
+
 target_include_directories(erosion_core
     PUBLIC
         ${PROJECT_SOURCE_DIR}/include
