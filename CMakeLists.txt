@@ -21,12 +21,17 @@ add_library(erosion_core STATIC
     src/PerlinNoiseTerrain.cpp
     src/ValidationTest.cpp
     src/HeatColumnSolver.cpp
+    src/TerrainHeatField.cpp
     src/stb_impl.cpp
 )
 
 add_executable(day_night src/day-night.cpp)
 
 target_link_libraries(day_night PRIVATE erosion_core)
+
+add_executable(terrain_heat src/terrain-heat.cpp)
+
+target_link_libraries(terrain_heat PRIVATE erosion_core)
 
 target_include_directories(erosion_core
     PUBLIC

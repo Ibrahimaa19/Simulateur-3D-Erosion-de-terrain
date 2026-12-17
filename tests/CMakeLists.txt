@@ -20,3 +20,9 @@ add_executable(day_night_tests test-day-night.cpp)
 target_link_libraries(day_night_tests PRIVATE erosion_core)
 
 add_test(NAME day_night_tests COMMAND day_night_tests)
+
+add_executable(terrain_heat_tests test-terrain-heat.cpp)
+
+target_link_libraries(terrain_heat_tests PRIVATE erosion_core)
+
+add_test(NAME terrain_heat_tests COMMAND terrain_heat_tests)
