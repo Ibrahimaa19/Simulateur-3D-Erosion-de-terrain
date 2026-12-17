@@ -20,6 +20,7 @@ add_library(erosion_core STATIC
     src/MidpointDisplacement.cpp
     src/PerlinNoiseTerrain.cpp
     src/ValidationTest.cpp
+    src/HeatColumnSolver.cpp
     src/stb_impl.cpp
 )
 
