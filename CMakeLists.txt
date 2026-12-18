@@ -192,3 +192,4 @@ if(CLANG_FORMAT_EXE)
 endif()
 
 include(cmake/Thermoelasticity.cmake)
+include(cmake/CrackGrowth.cmake)
