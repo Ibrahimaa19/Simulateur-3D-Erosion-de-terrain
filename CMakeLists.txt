@@ -190,3 +190,5 @@ if(CLANG_FORMAT_EXE)
         COMMENT "Checking C++ formatting with clang-format"
     )
 endif()
+
+include(cmake/Thermoelasticity.cmake)
