@@ -193,3 +193,5 @@ endif()
 
 include(cmake/Thermoelasticity.cmake)
 include(cmake/CrackGrowth.cmake)
+include(cmake/Fragmentation.cmake)
+include(cmake/DebrisTransport.cmake)
