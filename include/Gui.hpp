@@ -2,6 +2,7 @@
 #define GUI_HPP
 
 #include "imgui.h"
+#include "ReliefPlayer.hpp"
 #include <glm/glm.hpp>
 
 struct GLFWwindow;
@@ -44,6 +45,11 @@ class Gui
 
     bool showWelcomeScreen = true;
     bool showConfigScreen = false;
+
+    ReliefPlayer relief;
+    int erosionModel = 0; // 0 thermo-mécanique, 1 talus classique
+    bool autoRelief = false, focusRelief = false;
+    void DrawReliefPanel(Terrain* terrain);
 
     bool startGeneration = false;
     bool resetSimulation = false;

@@ -13,7 +13,11 @@ glm::vec3 Tiles::getColor(const int x, const int z)
 
 Texture::Texture(/* args */) {}
 
-Texture::~Texture() {}
+Texture::~Texture()
+{
+    for (auto& tile : mTiles) stbi_image_free(tile.mTextureImage);
+    if (mTextureId[0]) glDeleteTextures(4, mTextureId);
+}
 
 void Texture::loadTile(const char* filename, const uint16_t numTile)
 {

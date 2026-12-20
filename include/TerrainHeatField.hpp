@@ -21,7 +21,8 @@ class TerrainHeatField
 
     // Lit la géométrie une fois. Recréer le champ si le relief change.
     // heightScale convertit les hauteurs dans l'unité horizontale du terrain.
-    explicit TerrainHeatField(Terrain& terrain, float heightScale = 1.0f);
+    // dayRangeK est l'écart crête à crête sur sol horizontal, autour de 15 °C.
+    explicit TerrainHeatField(Terrain& terrain, float heightScale = 1.0f, double dayRangeK = 20.0);
 
     // L'instant initial est minuit. Chaque appel avance toutes les colonnes d'une minute.
     void step();
@@ -41,7 +42,8 @@ class TerrainHeatField
     int mWidth;
     int mHeight;
     int mStepOfDay = 0;
-    DayNightCycle mCycle{meanK, 10.0, 14.0};
+    DayNightCycle mCycle;
+    double mSolarGainK;
     HeatColumnSolver mHeat{nodes, 0.01, secondsPerStep, 1e-6};
     std::vector<double> mFlat;
     std::array<std::vector<double>, 3> mResponses;

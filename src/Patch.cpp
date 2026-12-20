@@ -2,6 +2,13 @@
 
 #include <cstddef>
 
+Patch::~Patch()
+{
+    if (mVao[0]) glDeleteVertexArrays(5, mVao);
+    if (mVbo[0]) glDeleteBuffers(5, mVbo);
+    if (mEbo[0]) glDeleteBuffers(5, mEbo);
+}
+
 void Patch::setPatch(unsigned int x, unsigned int z, float xzFactor, unsigned int nbPatchX, unsigned int nbPatchZ,
                      Texture* texture)
 {
@@ -116,27 +123,19 @@ void Patch::generateLodVertices(std::vector<float>& heights, unsigned int width,
         for (int localY = 0; localY < resolution; ++localY)
         {
             const int innerY = localY - 1;
-            const int clampedY = std::clamp(innerY, 0, innerResolution - 1);
-
-            const int worldZ = basePatchZ + innerY * step;
-            int sampleZ = basePatchZ + clampedY * step;
-            sampleZ = std::clamp(sampleZ, 0, maxZ);
+            const int worldZ = std::clamp(basePatchZ + innerY * step, 0, maxZ);
 
             const bool borderY = (localY == 0 || localY == resolution - 1);
 
             for (int localX = 0; localX < resolution; ++localX, ++outIndex)
             {
                 const int innerX = localX - 1;
-                const int clampedX = std::clamp(innerX, 0, innerResolution - 1);
+                const int worldX = std::clamp(basePatchX + innerX * step, 0, maxX);
 
-                const int worldX = basePatchX + innerX * step;
-                int sampleX = basePatchX + clampedX * step;
-                sampleX = std::clamp(sampleX, 0, maxX);
-
-                float heightValue = heightAt(sampleX, sampleZ);
+                float heightValue = heightAt(worldX, worldZ);
                 glm::vec3 normal = glm::normalize(glm::vec3(
-                    heightAt(sampleX - step, sampleZ) - heightAt(sampleX + step, sampleZ), 2.0f * step * invXzFactor,
-                    heightAt(sampleX, sampleZ - step) - heightAt(sampleX, sampleZ + step)));
+                    heightAt(worldX - step, worldZ) - heightAt(worldX + step, worldZ), 2.0f * step * invXzFactor,
+                    heightAt(worldX, worldZ - step) - heightAt(worldX, worldZ + step)));
 
                 if (borderY || localX == 0 || localX == resolution - 1)
                 {

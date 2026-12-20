@@ -137,6 +137,11 @@ class TerrainApp
     std::unique_ptr<RendererManager> mRenderer; ///< Ressources OpenGL associées au terrain courant
     ThermalErosion mThermalErosion;             ///< Objet gérant l’érosion thermique appliquée au terrain courant
 
+    void FrameRelief();
+    void BindRelief();
+    GLuint mReliefMap = 0;
+    int mMapWidth = 0, mMapHeight = 0;
+    double mLastFrame = 0;
     GLuint mVAO = 0; ///< Vertex Array Object
     GLuint mVBO = 0; ///< Vertex Buffer Object
     GLuint mIBO = 0; ///< Index Buffer Object

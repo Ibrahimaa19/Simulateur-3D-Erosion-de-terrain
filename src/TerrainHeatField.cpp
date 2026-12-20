@@ -23,8 +23,9 @@ void checkDepth(int depthCm)
 }
 } // namespace
 
-TerrainHeatField::TerrainHeatField(Terrain& terrain, float heightScale)
-    : mWidth(terrain.getTerrainWidth()), mHeight(terrain.getTerrainHeight()), mFlat(nodes, meanK)
+TerrainHeatField::TerrainHeatField(Terrain& terrain, float heightScale, double dayRangeK)
+    : mWidth(terrain.getTerrainWidth()), mHeight(terrain.getTerrainHeight()),
+      mCycle(meanK, dayRangeK / 2.0, 14.0), mSolarGainK(gainK * (dayRangeK / 20.0)), mFlat(nodes, meanK)
 {
     // Terrain::getData() n'a pas de surcharge const. Les hauteurs ne sont jamais modifiées.
     const auto& heights = *terrain.getData();
@@ -72,6 +73,7 @@ TerrainHeatField::TerrainHeatField(Terrain& terrain, float heightScale)
 void TerrainHeatField::step()
 {
     mStepOfDay = (mStepOfDay + 1) % stepsPerDay;
+    if (mSolarGainK == 0.0) return; // Équilibre isotherme exact.
     const double timeS = mStepOfDay * secondsPerStep;
     mHeat.step(mFlat, mCycle.surfaceK(timeS), meanK);
 
@@ -79,7 +81,7 @@ void TerrainHeatField::step()
     for (std::size_t k = 0; k < mResponses.size(); ++k)
     {
         const double weight = std::max(0.0, 1.0 - std::abs(timeS / 3600.0 - sun[k].hour) / 3.0);
-        mHeat.step(mResponses[k], gainK * weight, 0.0);
+        mHeat.step(mResponses[k], mSolarGainK * weight, 0.0);
     }
 }
 

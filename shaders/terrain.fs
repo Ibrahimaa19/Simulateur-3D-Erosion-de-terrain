@@ -3,6 +3,8 @@
 layout(location = 0) out vec4 fragColor;
 
 in vec2 texCoord;
+in float Debris;
+uniform bool gSediment;
 in vec3 WorldPos;
 in vec3 WorldNormal;
 in float HeightRatio;
@@ -71,6 +73,14 @@ void main()
     vec3 tint = altitudeTint(slope);
 
     vec3 color = mix(baseColor, tint, gTintStrength);
+
+    if (gSediment)
+    {
+        vec3 stone = texture(terrainTexture1, texCoord * 2.4).rgb;
+        vec3 gravel = vec3(0.42, 0.285, 0.17) * (0.50 + dot(stone, vec3(0.33)));
+        float cover = 1.0 - exp(-max(Debris, 0.0) / 0.85);
+        color = mix(color, gravel, 0.46 * cover);
+    }
 
     float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.0);
     vec3 ambient = vec3(0.18, 0.22, 0.26);

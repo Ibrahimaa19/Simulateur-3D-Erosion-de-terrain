@@ -6,6 +6,7 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <cstdio>
+#include <algorithm>
 
 static void HelpMarker(const char* desc)
 {
@@ -170,16 +171,33 @@ void Gui::Render(Terrain* terrain)
         ImGui::Spacing();
 
         float windowWidth = ImGui::GetWindowSize().x;
-        ImGui::SetCursorPosX((windowWidth - 200) * 0.5f);
+        ImGui::SetCursorPosX((windowWidth - 450) * 0.5f);
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.6f, 0.8f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.0f, 0.7f, 0.9f, 1.0f));
 
+        const bool valid = selectedMethod == GEN_HEIGHTMAP ||
+            (selectedMethod == GEN_FAULT_FORMATION && faultWidth > 1 && faultHeight > 1 && faultIterations > 0) ||
+            (selectedMethod == GEN_PERLIN_NOISE && perlinWidth > 1 && perlinHeight > 1) ||
+            (selectedMethod == GEN_MIDPOINT_DISPLACEMENT && midpointSize >= 3 &&
+             ((midpointSize - 1) & (midpointSize - 2)) == 0);
+        ImGui::BeginDisabled(!valid);
         if (ImGui::Button("GENERER LE TERRAIN", ImVec2(200, 50)))
         {
+            erosionModel = 0;
+            focusRelief = true;
+            autoRelief = false;
             startGeneration = true;
             showConfigScreen = false;
         }
+        ImGui::SameLine();
+        if (ImGui::Button("GENERER + SIMULER", ImVec2(242, 50)))
+        {
+            startGeneration = autoRelief = true;
+            showConfigScreen = false;
+        }
+        ImGui::EndDisabled();
+        if (!valid) ImGui::TextWrapped("Verifie les dimensions et le nombre d'iterations.");
         ImGui::PopStyleColor(2);
 
         ImGui::End();
@@ -189,26 +207,36 @@ void Gui::Render(Terrain* terrain)
     // ============================================================
     else
     {
-        ImGui::SetNextWindowSize(ImVec2(380, 500), ImGuiCond_FirstUseEver);
-        ImGui::Begin("Controle Simulation", nullptr);
+        ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(374, std::min(500.0f, io.DisplaySize.y - 32.0f)), ImGuiCond_Appearing);
+        ImGui::Begin("Contrôle du terrain###Controle Simulation", nullptr);
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 1.0f));
+        ImGui::BeginDisabled(!terrain);
         if (ImGui::Button("<- Retour au Menu", ImVec2(-1, 30)))
         {
             resetSimulation = true;
             showConfigScreen = true;
         }
+        ImGui::EndDisabled();
         ImGui::PopStyleColor();
         ImGui::Separator();
 
         if (ImGui::BeginTabBar("MyTabBar"))
         {
-            // ONGLET SIMULATION
-            if (ImGui::BeginTabItem("Simulation"))
+            if (ImGui::BeginTabItem("Simulation", nullptr, focusRelief ? ImGuiTabItemFlags_SetSelected : 0))
             {
+                focusRelief = false;
                 ImGui::Spacing();
-
-                if (ImGui::CollapsingHeader("Erosion Thermique", ImGuiTreeNodeFlags_DefaultOpen))
+                const char* models[] = {"Thermomécanique", "Talus classique"};
+                ImGui::BeginDisabled(relief.active() || thermalRunning || !terrain);
+                ImGui::Combo("Modèle", &erosionModel, models, IM_ARRAYSIZE(models));
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (relief.active() || thermalRunning))
+                    ImGui::SetTooltip("Restaure le terrain ou mets le talus en pause pour changer de modèle.");
+                if (!erosionModel)
+                    DrawReliefPanel(terrain);
+                else if (terrain && ImGui::CollapsingHeader("Redistribution des pentes", ImGuiTreeNodeFlags_DefaultOpen))
                 {
                     ImGui::SliderFloat("Angle Talus", &talusAngle, 0.0f, 90.0f, "%.1f deg");
                     ImGui::SliderFloat("Taux de transfert", &thermalK, 0.0f, 1.0f);
@@ -271,15 +299,6 @@ void Gui::Render(Terrain* terrain)
                     ImGui::Text("Step               : %d", thermalCurrentStep);
                     ImGui::Text("Cellules modifiees : %d", thermalCellsModified);
                 }
-
-                /*
-                if (ImGui::CollapsingHeader("Erosion Hydraulique"))
-                {
-                    ImGui::InputInt("Iterations##Hydro", &hydroIterations, 1000, 5000);
-                    ImGui::SliderFloat("Pluie", &rainAmount, 0.0f, 5.0f);
-                    ImGui::SliderFloat("Evaporation", &evaporationRate, 0.0f, 1.0f);
-                }
-                */
 
                 ImGui::EndTabItem();
             }
@@ -344,6 +363,7 @@ void Gui::Render(Terrain* terrain)
 
 void Gui::Shutdown()
 {
+    if (!ImGui::GetCurrentContext()) return;
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

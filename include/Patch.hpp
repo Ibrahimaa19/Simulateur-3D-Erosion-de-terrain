@@ -69,9 +69,9 @@ class Patch
     Lod mLod[5];                         /** Données pour les 5 niveaux de LOD */
     int mLodSteps[5] = {1, 2, 4, 8, 16}; /** Pas de chaque niveau de LOD */
 
-    GLuint mVbo[5]; /** Vertex Buffer Objects pour chaque LOD */
-    GLuint mEbo[5]; /** Element Buffer Objects pour chaque LOD */
-    GLuint mVao[5]; /** Vertex Array Objects pour chaque LOD */
+    GLuint mVbo[5]{}; /** Vertex Buffer Objects pour chaque LOD */
+    GLuint mEbo[5]{}; /** Element Buffer Objects pour chaque LOD */
+    GLuint mVao[5]{}; /** Vertex Array Objects pour chaque LOD */
 
     int mLodLevel; /** Niveau de LOD actuellement sélectionné */
 
@@ -80,6 +80,10 @@ class Patch
     Texture* mPatchTexture; /**< Texture associée au patch */
 
   public:
+    Patch() = default;
+    ~Patch();
+    Patch(const Patch&) = delete;
+    Patch& operator=(const Patch&) = delete;
     /**
      * @brief Initialise les paramètres du patch
      * @param x Coordonnée X du patch dans la grille

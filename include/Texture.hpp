@@ -16,7 +16,7 @@ struct Region
 struct Tiles
 {
     Region mRegion;
-    unsigned char* mTextureImage;
+    unsigned char* mTextureImage = nullptr;
 
     uint16_t numTiles;
     uint16_t mWidth;
@@ -32,11 +32,13 @@ class Texture
     Tiles mTiles[4];
     unsigned int mNumTiles = 4;
     std::vector<glm::vec3> mTextureData;
-    GLuint mTextureId[4];
+    GLuint mTextureId[4]{};
 
   public:
     Texture();
     ~Texture();
+    Texture(const Texture&) = delete;
+    Texture& operator=(const Texture&) = delete;
 
     void loadTile(const char* filname, const uint16_t numTile);
     void generateRegion(const float minHeight, const float maxHeight);

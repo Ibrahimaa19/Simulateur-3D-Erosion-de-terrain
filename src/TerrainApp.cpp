@@ -1,5 +1,6 @@
 #include "TerrainApp.hpp"
 #include "RendererManager.hpp"
+#include <algorithm>
 
 void TerrainApp::setCameraSpeed(float value)
 {
@@ -16,6 +17,11 @@ TerrainApp::TerrainApp(unsigned int seed)
 
 TerrainApp::~TerrainApp()
 {
+    if (mGenerationFuture.valid()) mGenerationFuture.wait();
+    mGui.relief.reset();
+    mGui.Shutdown();
+    mRenderer.reset();
+    if (mReliefMap) glDeleteTextures(1, &mReliefMap);
     if (mVAO)
         glDeleteVertexArrays(1, &mVAO);
     if (mVBO)
@@ -99,7 +105,7 @@ void TerrainApp::InitScene()
 
     mModel = glm::mat4(1.0f);
     mView = mCamera.GetViewMatrix();
-    mProjection = glm::perspective(glm::radians(45.0f), (float)mScreenWidth / (float)mScreenHeight, 0.01f, 5000.0f);
+    mProjection = glm::perspective(glm::radians(45.0f), (float)mScreenWidth / (float)mScreenHeight, 0.25f, 12000.0f);
 }
 
 void TerrainApp::GenerateTerrainFromGui()
@@ -138,6 +144,7 @@ void TerrainApp::Run()
         if (mGui.resetSimulation)
         {
             mGui.resetSimulation = false;
+            mGui.relief.reset();
             thermalEnabled = false;
             mGui.thermalRunning = false;
             stepCounter = 0;
@@ -159,12 +166,16 @@ void TerrainApp::Run()
         else
         {
             UpdateTerrainGeneration();
+            const double now = glfwGetTime();
+            mGui.relief.tick(static_cast<float>(now - mLastFrame));
+            mLastFrame = now;
+            if (mGui.relief.requestView && mTerrain) FrameRelief();
             RenderScene();
 
             mThermalErosion.setTalusAngle(mGui.talusAngle);
             mThermalErosion.setTransferRate(mGui.thermalK);
 
-            thermalEnabled = mGui.thermalRunning;
+            thermalEnabled = mGui.thermalRunning && !mGui.relief.active();
 
             if (thermalEnabled && mTerrain)
             {
@@ -182,7 +193,7 @@ void TerrainApp::Run()
             mGui.cameraPos = glm::vec3(glm::inverse(mView)[3]);
             if (mShowMenu)
             {
-                mGui.Render(mTerrain ? mTerrain.get() : nullptr);
+                mGui.Render((mIsGenerating || mPendingFinalize) ? nullptr : mTerrain.get());
             }
         }
 
@@ -227,6 +238,7 @@ void TerrainApp::RenderScene()
     mShader->SetInt("terrainTexture2", 2);
     mShader->SetInt("terrainTexture3", 3);
 
+    BindRelief();
     glBindVertexArray(mVAO);
     mRenderer->renderLod(mCamera.GetPosition(), mProjection, mView);
 }
@@ -296,6 +308,8 @@ void TerrainApp::KeyCallback(GLFWwindow* window, int key, int scancode, int acti
 
         case GLFW_KEY_F:
         {
+            if (app->mGui.relief.active() || !app->mTerrain) break;
+            app->mGui.erosionModel = 1;
             app->thermalEnabled = !app->thermalEnabled;
             app->mGui.thermalRunning = app->thermalEnabled;
 
@@ -365,7 +379,7 @@ void TerrainApp::FramebufferCallback(GLFWwindow* window, int width, int height)
     app->mScreenHeight = height;
 
     glViewport(0, 0, width, height);
-    app->mProjection = glm::perspective(glm::radians(45.0f), (float)width / (float)height, 0.1f, 5000.0f);
+    app->mProjection = glm::perspective(glm::radians(45.0f), (float)width / (float)height, 0.25f, 12000.0f);
 
     app->mLastX = width / 2.0f;
     app->mLastY = height / 2.0f;
@@ -454,8 +468,14 @@ void TerrainApp::FinalizeTerrainAfterBuild()
         return;
 
     setCameraSpeed(5.0f);
-    mCamera.MoveTo(glm::vec3{-54.0f, 220.0f, -42.0f});
-    mCamera.TurnTo(glm::vec3{mTerrain->getTerrainWidth() / 2.0f, 0.0f, mTerrain->getTerrainHeight() / 2.0f});
+    FrameRelief();
+    if (mGui.autoRelief)
+    {
+        mGui.autoRelief = false;
+        mGui.focusRelief = true;
+        mGui.erosionModel = 0;
+        mGui.relief.start(*mTerrain);
+    }
 
     mRenderer = std::make_unique<RendererManager>(mTerrain.get());
     mRenderer->initTexture();
@@ -472,6 +492,9 @@ void TerrainApp::StartTerrainGenerationAsync()
     if (mIsGenerating)
         return;
 
+    mGui.relief.reset();
+    mRenderer.reset();
+    mTerrain.reset();
     mIsGenerating = true;
     mPendingFinalize = false;
 
@@ -592,4 +615,50 @@ TerrainApp::ThermalFrameResult TerrainApp::AdvanceThermalErosionFrame()
     }
 
     return result;
+}
+
+void TerrainApp::FrameRelief()
+{
+    mGui.relief.requestView = false;
+    const float w = (mTerrain->getTerrainWidth() - 1) / mTerrain->getXzFactor();
+    const float h = (mTerrain->getTerrainHeight() - 1) / mTerrain->getXzFactor();
+    const auto& data = *mTerrain->getData();
+    const auto limits = std::minmax_element(data.begin(), data.end());
+    const float span = std::max({1.f, w, h, 1.65f * (*limits.second - *limits.first)}) *
+                       std::max(1.0f, 1.50f * mScreenHeight / std::max(1, mScreenWidth));
+    const glm::vec3 centre(0.5f * w, 0.5f * (*limits.first + *limits.second), 0.5f * h);
+    mCamera.MoveTo(centre + glm::vec3(-0.74f, 0.76f, -1.32f) * span);
+    mCamera.TurnTo(centre);
+    mCamera.Move(mCamera.GetRight(), -0.29f * span);
+    mGui.renderFogStart = std::max(850.f, 1.8f * span);
+    mGui.renderFogEnd = std::max(2400.f, 3.8f * span);
+    setCameraSpeed(std::clamp(span / 125.f, 0.25f, 10.f));
+}
+
+void TerrainApp::BindRelief()
+{
+    auto& p = mGui.relief;
+    const bool show = p.active() && !p.before && p.hasSurface();
+    mShader->SetBool("gRelief", show);
+    mShader->SetBool("gSediment", show && p.tint);
+    if (!show) return;
+    glActiveTexture(GL_TEXTURE4);
+    if (!mReliefMap) glGenTextures(1, &mReliefMap);
+    glBindTexture(GL_TEXTURE_2D, mReliefMap);
+    if (mMapWidth != p.width() || mMapHeight != p.height())
+    {
+        mMapWidth = p.width();
+        mMapHeight = p.height();
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, mMapWidth, mMapHeight, 0, GL_RG, GL_FLOAT, nullptr);
+    }
+    if (p.takeDirty())
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, mMapWidth, mMapHeight, GL_RG, GL_FLOAT, p.pixels().data());
+    mShader->SetInt("gChanges", 4);
+    mShader->SetFloat("gScale", mTerrain->getXzFactor());
+    mShader->SetFloat("gStride", static_cast<float>(p.stride()));
+    glActiveTexture(GL_TEXTURE0);
 }
