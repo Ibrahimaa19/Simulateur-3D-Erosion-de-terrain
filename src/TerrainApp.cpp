@@ -116,8 +116,6 @@ void TerrainApp::GenerateTerrainFromGui()
 
 void TerrainApp::Run()
 {
-    int stepCounter = 0;
-
     while (!glfwWindowShouldClose(mWindow))
     {
         glClearColor(mGui.renderSkyColor[0], mGui.renderSkyColor[1], mGui.renderSkyColor[2], 1.0f);
@@ -132,25 +130,19 @@ void TerrainApp::Run()
             mGui.showWelcomeScreen = false;
             mGui.showConfigScreen = false;
 
-            stepCounter = 0;
-            mGui.thermalCurrentStep = 0;
-            mGui.thermalCellsModified = 0;
-            mGui.thermalRunning = false;
-            thermalEnabled = false;
-
             glfwSetInputMode(mWindow, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
 
-        if (mGui.resetSimulation)
+        if (mGui.restoreTerrain)
         {
-            mGui.resetSimulation = false;
-            mGui.relief.reset();
-            thermalEnabled = false;
-            mGui.thermalRunning = false;
-            stepCounter = 0;
-            mGui.thermalCurrentStep = 0;
-            mGui.thermalCellsModified = 0;
-            glfwSetInputMode(mWindow, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+            // Le retour au relief initial ne doit pas tirer une nouvelle carte aléatoire.
+            if (mTerrain && !mGui.initialHeights.empty())
+            {
+                mTerrain->getData()->swap(mGui.initialHeights);
+                mThermalErosion.loadTerrainInfo(*mTerrain);
+                if (mRenderer) mRenderer->updateVerticesGpuLod();
+            }
+            mGui.resetPlayback();
         }
 
         if (mGui.showWelcomeScreen)
@@ -167,15 +159,14 @@ void TerrainApp::Run()
         {
             UpdateTerrainGeneration();
             const double now = glfwGetTime();
-            mGui.relief.tick(static_cast<float>(now - mLastFrame));
+            if (mGui.model == Gui::Model::Thermomechanical)
+                mGui.relief.tick(static_cast<float>(now - mLastFrame));
             mLastFrame = now;
             if (mGui.relief.requestView && mTerrain) FrameRelief();
-            RenderScene();
-
             mThermalErosion.setTalusAngle(mGui.talusAngle);
             mThermalErosion.setTransferRate(mGui.thermalK);
 
-            thermalEnabled = mGui.thermalRunning && !mGui.relief.active();
+            thermalEnabled = mGui.model == Gui::Model::Talus && mGui.playback() == Gui::Playback::Running;
 
             if (thermalEnabled && mTerrain)
             {
@@ -185,11 +176,11 @@ void TerrainApp::Run()
 
                 if (frameResult.iterationFinished)
                 {
-                    stepCounter++;
-                    mGui.thermalCurrentStep = stepCounter;
+                    ++mGui.thermalCurrentStep;
                 }
             }
 
+            RenderScene();
             mGui.cameraPos = glm::vec3(glm::inverse(mView)[3]);
             if (mShowMenu)
             {
@@ -307,22 +298,11 @@ void TerrainApp::KeyCallback(GLFWwindow* window, int key, int scancode, int acti
         }
 
         case GLFW_KEY_F:
-        {
-            if (app->mGui.relief.active() || !app->mTerrain) break;
-            app->mGui.erosionModel = 1;
-            app->thermalEnabled = !app->thermalEnabled;
-            app->mGui.thermalRunning = app->thermalEnabled;
-
-            if (app->thermalEnabled)
-            {
-                std::cout << "Thermal erosion STARTED" << std::endl;
-            }
-            else
-            {
-                std::cout << "Thermal erosion PAUSED" << std::endl;
-            }
+            // Ne jamais lancer un modèle par raccourci, ni basculer de modèle.
+            if (action == GLFW_PRESS && app->mTerrain && !app->mGui.showConfigScreen &&
+                !app->mGui.showWelcomeScreen && !ImGui::GetIO().WantTextInput)
+                app->mGui.togglePause();
             break;
-        }
         }
     }
 }
@@ -469,21 +449,13 @@ void TerrainApp::FinalizeTerrainAfterBuild()
 
     setCameraSpeed(5.0f);
     FrameRelief();
-    if (mGui.autoRelief)
-    {
-        mGui.autoRelief = false;
-        mGui.focusRelief = true;
-        mGui.erosionModel = 0;
-        mGui.relief.start(*mTerrain);
-    }
+    mGui.model = Gui::Model::None;
+    mGui.resetPlayback();
 
     mRenderer = std::make_unique<RendererManager>(mTerrain.get());
     mRenderer->initTexture();
     mRenderer->setupTerrainLod(mVAO, mVBO, mIBO);
     mThermalErosion.loadTerrainInfo(*mTerrain);
-    mGui.thermalCurrentStep = 0;
-    mGui.thermalCellsModified = 0;
-    mGui.thermalRunning = false;
     thermalEnabled = false;
 }
 
@@ -492,7 +464,7 @@ void TerrainApp::StartTerrainGenerationAsync()
     if (mIsGenerating)
         return;
 
-    mGui.relief.reset();
+    mGui.resetPlayback();
     mRenderer.reset();
     mTerrain.reset();
     mIsGenerating = true;

@@ -39,6 +39,17 @@ void Gui::Init(GLFWwindow* window)
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 5.0f;
     style.FrameRounding = 4.0f;
+    style.WindowPadding = ImVec2(15, 14);
+    style.FramePadding = ImVec2(7, 5);
+    style.ItemSpacing = ImVec2(8, 8);
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(.055f, .09f, .12f, .97f);
+    style.Colors[ImGuiCol_TitleBgActive] = ImVec4(.08f, .19f, .22f, 1);
+    style.Colors[ImGuiCol_Button] = ImVec4(.13f, .26f, .31f, 1);
+    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(.12f, .40f, .44f, 1);
+    style.Colors[ImGuiCol_ButtonActive] = ImVec4(.06f, .32f, .35f, 1);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(.12f, .20f, .24f, 1);
+    style.Colors[ImGuiCol_TabActive] = ImVec4(.06f, .39f, .39f, 1);
+    style.Colors[ImGuiCol_SliderGrab] = ImVec4(.30f, .80f, .72f, 1);
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 130");
@@ -53,7 +64,7 @@ void Gui::Render(Terrain* terrain)
     ImGuiIO& io = ImGui::GetIO();
 
     // ============================================================
-    // ÉTAPE 1 : ECRAN D'ACCUEIL
+    // Accueil
     // ============================================================
     if (showWelcomeScreen)
     {
@@ -100,26 +111,31 @@ void Gui::Render(Terrain* terrain)
         ImGui::End();
     }
     // ============================================================
-    // ÉTAPE 2 : MENU DE CONFIGURATION
+    // Étape 1 après l’accueil : génération du terrain.
     // ============================================================
     else if (showConfigScreen)
     {
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                                 ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(500, 550));
+        const float height = selectedMethod == GEN_HEIGHTMAP ? 275.f :
+                             selectedMethod == GEN_MIDPOINT_DISPLACEMENT ? 355.f :
+                             selectedMethod == GEN_FAULT_FORMATION ? 447.f : 515.f;
+        ImGui::SetNextWindowSize(ImVec2(std::min(500.f, io.DisplaySize.x), std::min(height, io.DisplaySize.y)));
 
-        ImGui::Begin("Configuration du Terrain", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+        ImGui::Begin("1 / 3    Terrain", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoSavedSettings);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "1. Choisissez une methode de generation :");
+        ImGui::TextColored(ImVec4(.42f, .88f, .80f, 1), "Méthode de génération");
 
-        const char* items[] = {"Image (Heightmap)", "Faille (Fault Formation)", "Deplacement (Midpoint)",
+        const char* items[] = {"Image (Heightmap)", "Faille (Fault Formation)", "Déplacement du point milieu",
                                "Perlin Noise"};
+        ImGui::SetNextItemWidth(-1);
         ImGui::Combo("##Method", &selectedMethod, items, IM_ARRAYSIZE(items));
 
         ImGui::Separator();
         ImGui::Spacing();
 
-        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "2. Parametres :");
+        ImGui::TextColored(ImVec4(.42f, .88f, .80f, 1), "Paramètres du terrain");
         ImGui::Spacing();
 
         if (selectedMethod == GEN_HEIGHTMAP)
@@ -127,54 +143,51 @@ void Gui::Render(Terrain* terrain)
             ImGui::Text("Chargement depuis un fichier image PNG.");
             const char* imgItems[] = {"canyon_heightmap.png",  "fuji_heightmap.png",  "paris_heightmap.png",
                                       "helbert_heightmap.png", "sopka_heightmap.png", "grandCayon_heightmap.png"};
-            ImGui::Combo("Fichier Source", &selectedImage, imgItems, 6);
+            ImGui::Combo("Fichier source", &selectedImage, imgItems, 6);
         }
         else if (selectedMethod == GEN_FAULT_FORMATION)
         {
-            ImGui::Text("Generation procedurale par failles.");
+            ImGui::Text("Génération par failles.");
             ImGui::InputInt("Largeur (X)", &faultWidth);
             ImGui::InputInt("Hauteur (Z)", &faultHeight);
-            ImGui::InputInt("Iterations", &faultIterations, 10, 100);
+            ImGui::InputInt("Itérations", &faultIterations, 10, 100);
             ImGui::DragFloatRange2("Hauteur Min/Max", &faultMinHeight, &faultMaxHeight, 1.0f, 0.0f, 500.0f);
 
-            ImGui::Checkbox("Appliquer Filtre Lissage", &faultUseFilter);
+            ImGui::Checkbox("Lissage", &faultUseFilter);
             if (faultUseFilter)
             {
-                ImGui::SliderFloat("Intensite Filtre", &faultFilter, 0.0f, 1.0f);
+                ImGui::SliderFloat("Intensité du filtre", &faultFilter, 0.0f, 1.0f);
             }
         }
         else if (selectedMethod == GEN_MIDPOINT_DISPLACEMENT)
         {
-            ImGui::Text("Generation fractale");
+            ImGui::Text("Génération fractale");
             ImGui::InputInt("Taille (2^n + 1)", &midpointSize);
-            HelpMarker("La taille doit etre une puissance de 2 plus 1 (ex: 129, 257, 513, 1025).");
+            HelpMarker("Tailles possibles, par exemple 129, 257, 513 ou 1025.");
 
-            ImGui::SliderFloat("Rugosite (Roughness)", &midpointRoughness, 0.0f, 2.0f);
+            ImGui::SliderFloat("Rugosité", &midpointRoughness, 0.0f, 2.0f);
             ImGui::DragFloatRange2("Hauteur Min/Max", &midpointMinHeight, &midpointMaxHeight, 1.0f, 0.0f, 500.0f);
         }
         else if (selectedMethod == GEN_PERLIN_NOISE)
         {
-            ImGui::Text("Generation procedurale par Bruit de Perlin.");
+            ImGui::Text("Génération par bruit de Perlin.");
             ImGui::InputInt("Largeur (X)", &perlinWidth);
             ImGui::InputInt("Hauteur (Z)", &perlinHeight);
             ImGui::DragFloatRange2("Hauteur Min/Max", &perlinMinHeight, &perlinMaxHeight, 1.0f, 0.0f, 500.0f);
             ImGui::Separator();
-            ImGui::Text("Reglages du Bruit :");
-            ImGui::SliderFloat("Frequence", &perlinFrequency, 0.001f, 0.1f, "%.4f");
+            ImGui::Text("Réglages du bruit");
+            ImGui::SliderFloat("Fréquence", &perlinFrequency, 0.001f, 0.1f, "%.4f");
             ImGui::SliderInt("Octaves", &perlinOctaves, 1, 10);
             ImGui::SliderFloat("Persistance", &perlinPersistence, 0.1f, 1.5f);
-            ImGui::SliderFloat("Lacunarite", &perlinLacunarity, 1.0f, 5.0f);
+            ImGui::SliderFloat("Lacunarité", &perlinLacunarity, 1.0f, 5.0f);
         }
 
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        float windowWidth = ImGui::GetWindowSize().x;
-        ImGui::SetCursorPosX((windowWidth - 450) * 0.5f);
-
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.6f, 0.8f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.0f, 0.7f, 0.9f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.02f, .39f, .39f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.04f, .49f, .48f, 1));
 
         const bool valid = selectedMethod == GEN_HEIGHTMAP ||
             (selectedMethod == GEN_FAULT_FORMATION && faultWidth > 1 && faultHeight > 1 && faultIterations > 0) ||
@@ -182,124 +195,63 @@ void Gui::Render(Terrain* terrain)
             (selectedMethod == GEN_MIDPOINT_DISPLACEMENT && midpointSize >= 3 &&
              ((midpointSize - 1) & (midpointSize - 2)) == 0);
         ImGui::BeginDisabled(!valid);
-        if (ImGui::Button("GENERER LE TERRAIN", ImVec2(200, 50)))
+        if (ImGui::Button("Générer le terrain", ImVec2(-1, 42)))
         {
-            erosionModel = 0;
-            focusRelief = true;
-            autoRelief = false;
+            model = Model::None;
             startGeneration = true;
             showConfigScreen = false;
         }
-        ImGui::SameLine();
-        if (ImGui::Button("GENERER + SIMULER", ImVec2(242, 50)))
-        {
-            startGeneration = autoRelief = true;
-            showConfigScreen = false;
-        }
         ImGui::EndDisabled();
-        if (!valid) ImGui::TextWrapped("Verifie les dimensions et le nombre d'iterations.");
+        if (!valid) ImGui::TextWrapped("Vérifie les dimensions et le nombre d'itérations.");
         ImGui::PopStyleColor(2);
-
         ImGui::End();
     }
-    // ============================================================
-    // ÉTAPE 3 : INTERFACE DE SIMULATION
-    // ============================================================
+    else if (!terrain || model == Model::None)
+    {
+        ImGui::SetNextWindowPos(ImVec2(16, 16));
+        ImGui::SetNextWindowSize(ImVec2(std::clamp(io.DisplaySize.x - 32.f, 1.f, 374.f),
+                                         std::clamp(io.DisplaySize.y - 32.f, 1.f, terrain ? 328.f : 90.f)));
+        ImGui::Begin("2 / 3    Modèle d'érosion", nullptr, ImGuiWindowFlags_NoCollapse |
+                     ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+        if (!terrain)
+            ImGui::TextDisabled("Génération du terrain en cours...");
+        else
+        {
+            ImGui::TextColored(ImVec4(.42f,.88f,.80f,1), "Terrain prêt   %d x %d",
+                               terrain->getTerrainWidth(), terrain->getTerrainHeight());
+            ImGui::TextUnformatted("Quel modèle souhaites-tu simuler ?");
+            ImGui::Spacing();
+            if (ImGui::Button("Thermomécanique", ImVec2(-1, 40)))
+                model = Model::Thermomechanical;
+            ImGui::TextWrapped("Les cycles de température fissurent la roche. Les débris se déplacent sur les pentes.");
+            ImGui::Spacing();
+            if (ImGui::Button("Talus classique", ImVec2(-1, 40)))
+                model = Model::Talus;
+            ImGui::TextWrapped("La matière descend les pentes qui dépassent l'angle de repos.");
+            ImGui::Spacing();
+            ImGui::Separator();
+            if (ImGui::Button("Changer de terrain", ImVec2(-1, 30))) showConfigScreen = true;
+            if (model != Model::None) focusSettings = true;
+        }
+        ImGui::End();
+    }
     else
     {
-        ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(374, std::min(500.0f, io.DisplaySize.y - 32.0f)), ImGuiCond_Appearing);
-        ImGui::Begin("Contrôle du terrain###Controle Simulation", nullptr);
-
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 1.0f));
-        ImGui::BeginDisabled(!terrain);
-        if (ImGui::Button("<- Retour au Menu", ImVec2(-1, 30)))
+        ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize(ImVec2(std::clamp(io.DisplaySize.x - 32.f, 1.f, 382.f),
+                                         std::clamp(io.DisplaySize.y - 32.f, 1.f, 462.f)), ImGuiCond_Appearing);
+        ImGui::Begin("3 / 3    Simulation###SimulationSettings", nullptr,
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::TextColored(ImVec4(.42f,.88f,.80f,1), "%s",
+                           model == Model::Talus ? "Talus classique" : "Thermomécanique");
+        ImGui::SameLine();
+        ImGui::TextDisabled("  %d x %d", terrain->getTerrainWidth(), terrain->getTerrainHeight());
+        if (ImGui::BeginTabBar("SettingsTabs"))
         {
-            resetSimulation = true;
-            showConfigScreen = true;
-        }
-        ImGui::EndDisabled();
-        ImGui::PopStyleColor();
-        ImGui::Separator();
-
-        if (ImGui::BeginTabBar("MyTabBar"))
-        {
-            if (ImGui::BeginTabItem("Simulation", nullptr, focusRelief ? ImGuiTabItemFlags_SetSelected : 0))
+            if (ImGui::BeginTabItem("Paramètres", nullptr, focusSettings ? ImGuiTabItemFlags_SetSelected : 0))
             {
-                focusRelief = false;
-                ImGui::Spacing();
-                const char* models[] = {"Thermomécanique", "Talus classique"};
-                ImGui::BeginDisabled(relief.active() || thermalRunning || !terrain);
-                ImGui::Combo("Modèle", &erosionModel, models, IM_ARRAYSIZE(models));
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (relief.active() || thermalRunning))
-                    ImGui::SetTooltip("Restaure le terrain ou mets le talus en pause pour changer de modèle.");
-                if (!erosionModel)
-                    DrawReliefPanel(terrain);
-                else if (terrain && ImGui::CollapsingHeader("Redistribution des pentes", ImGuiTreeNodeFlags_DefaultOpen))
-                {
-                    ImGui::SliderFloat("Angle Talus", &talusAngle, 0.0f, 90.0f, "%.1f deg");
-                    ImGui::SliderFloat("Taux de transfert", &thermalK, 0.0f, 1.0f);
-
-                    const char* kernelItems[] = {"Pure two-phase",
-                                                 "Blocked pure two-phase",
-                                                 "Blocked parallel pure two-phase",
-                                                 "Checkerboard pure two-phase",
-                                                 "Blocked checkerboard pure two-phase",
-                                                 "Checkerboard in-place",
-                                                 "Checkerboard in-place parallel"};
-
-                    const char* execModeItems[] = {"Iteration complete", "Progressif (chunk)"};
-
-                    ImGui::Combo("Noyau thermique", &thermalKernel, kernelItems, IM_ARRAYSIZE(kernelItems));
-
-                    ImGui::Combo("Mode execution", &thermalExecutionMode, execModeItems, IM_ARRAYSIZE(execModeItems));
-
-                    ImGui::Checkbox("Utiliser voisinage 4", &thermalUseFourNeighbors);
-
-                    const bool blockedKernel = thermalKernel == THERMAL_KERNEL_BLOCKED_PURE_TWO_PHASE ||
-                                               thermalKernel == THERMAL_KERNEL_BLOCKED_PARALLEL_PURE_TWO_PHASE ||
-                                               thermalKernel == THERMAL_KERNEL_BLOCKED_CHECKERBOARD_PURE_TWO_PHASE ||
-                                               thermalKernel == THERMAL_KERNEL_CHECKERBOARD_IN_PLACE_PARALLEL;
-
-                    if (thermalExecutionMode == THERMAL_EXEC_CHUNKED)
-                    {
-                        if (blockedKernel)
-                        {
-                            ImGui::SliderInt("Budget chunk (blocs)", &thermalChunkBudgetBlocks, 1, 128);
-                        }
-                        else
-                        {
-                            ImGui::SliderInt("Budget chunk (cellules)", &thermalChunkBudgetCells, 1000, 100000);
-                        }
-                    }
-
-                    ImGui::Spacing();
-
-                    if (thermalRunning)
-                    {
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.4f, 0.4f, 1.0f));
-                        if (ImGui::Button("PAUSE ##Thermal", ImVec2(-1, 35)))
-                        {
-                            thermalRunning = false;
-                        }
-                        ImGui::PopStyleColor();
-                    }
-                    else
-                    {
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.2f, 1.0f));
-                        if (ImGui::Button("LANCER ##Thermal", ImVec2(-1, 35)))
-                        {
-                            thermalRunning = true;
-                        }
-                        ImGui::PopStyleColor();
-                    }
-
-                    ImGui::Spacing();
-                    ImGui::Text("Step               : %d", thermalCurrentStep);
-                    ImGui::Text("Cellules modifiees : %d", thermalCellsModified);
-                }
-
+                focusSettings = false;
+                DrawSimulationPanel(*terrain);
                 ImGui::EndTabItem();
             }
 
@@ -308,8 +260,8 @@ void Gui::Render(Terrain* terrain)
                 ImGui::Spacing();
                 ImGui::SliderFloat("Azimut soleil", &renderSunAzimuth, -180.0f, 180.0f, "%.0f deg");
                 ImGui::SliderFloat("Hauteur soleil", &renderSunElevation, 5.0f, 85.0f, "%.0f deg");
-                ImGui::SliderFloat("Brume debut", &renderFogStart, 100.0f, 2500.0f, "%.0f");
-                ImGui::SliderFloat("Brume fin", &renderFogEnd, 300.0f, 5000.0f, "%.0f");
+                ImGui::SliderFloat("Début de brume", &renderFogStart, 100.0f, 2500.0f, "%.0f");
+                ImGui::SliderFloat("Fin de brume", &renderFogEnd, 300.0f, 5000.0f, "%.0f");
 
                 if (renderFogEnd < renderFogStart + 50.0f)
                 {
@@ -327,28 +279,15 @@ void Gui::Render(Terrain* terrain)
             if (ImGui::BeginTabItem("Infos"))
             {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 0.5f, 1.0f), "====== CAMERA CONTROL MENU ======");
-
-                ImGui::Text("Keyboard :");
-                ImGui::BulletText("W : Move forward");
-                ImGui::BulletText("S : Move backward");
-                ImGui::BulletText("A : Move left");
-                ImGui::BulletText("D : Move right");
-                ImGui::BulletText("Q : Move up");
-                ImGui::BulletText("E : Move down");
-                ImGui::BulletText("M : Toggle Mouse/Menu");
-                ImGui::BulletText("ESC : Quit");
-
-                ImGui::Spacing();
-                ImGui::Text("Mouse :");
-                ImGui::BulletText("Move mouse : Rotate camera");
-                ImGui::BulletText("Scroll wheel : Zoom in/out");
-
-                ImGui::Separator();
-                if (terrain != nullptr)
-                {
-                    ImGui::Text("Taille Terrain: %d x %d", terrain->getTerrainWidth(), terrain->getTerrainHeight());
-                }
+                ImGui::TextUnformatted("Commandes");
+                ImGui::BulletText("M   Afficher ou masquer le menu");
+                ImGui::BulletText("F   Pause ou reprise après le lancement");
+                ImGui::BulletText("W / S   Avancer ou reculer");
+                ImGui::BulletText("A / D   Déplacement latéral");
+                ImGui::BulletText("Q / E   Monter ou descendre");
+                ImGui::BulletText("Souris   Orientation en vue libre");
+                ImGui::BulletText("Molette   Zoom");
+                ImGui::BulletText("Échap   Quitter");
                 ImGui::EndTabItem();
             }
 

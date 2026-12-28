@@ -1,102 +1,176 @@
 #include "Gui.hpp"
+#include "Terrain.hpp"
 
 namespace
 {
-const ImVec4 accent(0.40f, 0.87f, 0.81f, 1.0f);
+const ImVec4 accent(.42f, .88f, .80f, 1);
+const ImVec4 green(.02f, .39f, .39f, 1);
+const ImVec4 red(.61f, .20f, .14f, 1);
 
-void speedControl(ReliefPlayer& player)
+bool actionButton(const char* label, float width, ImVec4 color)
 {
-    ImGui::SliderFloat("Vitesse", &player.speed, 0.1f, 3.0f, "%.2f x", ImGuiSliderFlags_AlwaysClamp);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Règle la vitesse de lecture sans changer le calcul physique.");
+    ImGui::PushStyleColor(ImGuiCol_Button, color);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(color.x+.09f, color.y+.09f, color.z+.09f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(color.x*.85f, color.y*.85f, color.z*.85f, 1));
+    bool clicked = ImGui::Button(label, ImVec2(width, 35));
+    ImGui::PopStyleColor(3);
+    return clicked;
 }
 }
 
-void Gui::DrawReliefPanel(Terrain* terrain)
+Gui::Playback Gui::playback() const
 {
-    auto& p = relief;
-    if (!terrain)
-    {
-        ImGui::TextDisabled("Génération du terrain...");
-        return;
-    }
+    if (model == Model::Talus) return talusState;
+    if (model == Model::None || !relief.active()) return Playback::Ready;
+    if (relief.stopped()) return Playback::Stopped;
+    return relief.playing() ? Playback::Running : Playback::Paused;
+}
+
+void Gui::togglePause()
+{
+    const auto state = playback();
+    if (state != Playback::Running && state != Playback::Paused) return;
+    if (model == Model::Talus)
+        talusState = state == Playback::Running ? Playback::Paused : Playback::Running;
+    else if (!relief.before)
+        relief.pause(state == Playback::Running);
+}
+
+void Gui::resetPlayback()
+{
+    relief.reset();
+    relief.requestView = false;
+    talusState = Playback::Ready;
+    thermalCurrentStep = thermalCellsModified = 0;
+    initialHeights.clear();
+    restoreTerrain = false;
+}
+
+void Gui::DrawTalusSettings()
+{
+    ImGui::SliderFloat("Angle de repos", &talusAngle, 0.f, 90.f, "%.1f°");
+    ImGui::SliderFloat("Transfert", &thermalK, 0.f, 1.f, "%.2f");
+    ImGui::Checkbox("Limiter aux quatre voisins directs", &thermalUseFourNeighbors);
+    if (!ImGui::CollapsingHeader("Calcul avancé")) return;
+
+    const char* kernels[] = {"Pure two-phase", "Blocked pure two-phase", "Blocked parallel pure two-phase",
+                             "Checkerboard pure two-phase", "Blocked checkerboard pure two-phase",
+                             "Checkerboard in-place", "Checkerboard in-place parallel"};
+    const char* modes[] = {"Itération complète", "Progressif"};
+    ImGui::TextDisabled("Noyau thermique");
+    ImGui::SetNextItemWidth(-1);
+    ImGui::Combo("##kernel", &thermalKernel, kernels, IM_ARRAYSIZE(kernels));
+    ImGui::Combo("Exécution", &thermalExecutionMode, modes, IM_ARRAYSIZE(modes));
+    if (thermalExecutionMode != THERMAL_EXEC_CHUNKED) return;
+    const bool blocked = thermalKernel == THERMAL_KERNEL_BLOCKED_PURE_TWO_PHASE ||
+                         thermalKernel == THERMAL_KERNEL_BLOCKED_PARALLEL_PURE_TWO_PHASE ||
+                         thermalKernel == THERMAL_KERNEL_BLOCKED_CHECKERBOARD_PURE_TWO_PHASE ||
+                         thermalKernel == THERMAL_KERNEL_CHECKERBOARD_IN_PLACE_PARALLEL;
+    if (blocked)
+        ImGui::SliderInt("Blocs / image", &thermalChunkBudgetBlocks, 1, 128);
+    else
+        ImGui::SliderInt("Cellules / image", &thermalChunkBudgetCells, 1000, 100000);
+}
+
+void Gui::DrawSimulationPanel(Terrain& terrain)
+{
+    const bool talus = model == Model::Talus;
+    const auto state = playback();
+    const bool ready = state == Playback::Ready;
+    const bool stopped = state == Playback::Stopped;
+    const bool paused = state == Playback::Paused;
+    const bool comparing = !talus && relief.before;
     ImGui::Spacing();
-    ImGui::TextColored(accent, "ÉROSION CONTINUE");
-    ImGui::SameLine(ImGui::GetWindowWidth() - 108);
-    if (ImGui::SmallButton("Vue oblique")) p.requestView = true;
+    const char* status = ready ? "Prête à démarrer" : stopped ? "Arrêtée" : paused ? "En pause" :
+                         comparing ? "Relief initial" : !talus && !relief.hasSurface() ? "Calcul en cours..." : "En cours";
+    ImGui::TextColored(accent, "%s", status);
+    ImGui::SameLine(ImGui::GetWindowWidth() - 130);
+    if (ImGui::SmallButton("Vue oblique")) relief.requestView = true;
     ImGui::Spacing();
 
-    if (!p.active())
+    // Les commandes restent accessibles même si les options avancées sont dépliées.
+    if (!ready && !stopped)
     {
-        ImGui::TextDisabled("Terrain %d x %d", terrain->getTerrainWidth(), terrain->getTerrainHeight());
-        ImGui::TextWrapped("La simulation continue jusqu'à ce que tu cliques sur Arrêter.");
-        ImGui::Spacing();
-        speedControl(p);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 116);
-        ImGui::SliderFloat("Écart jour/nuit", &p.dayRange, 0, 40, "%.1f °C", ImGuiSliderFlags_AlwaysClamp);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Paramètre du calcul des fissures. Avec un écart nul, le terrain initial reste stable.");
-        ImGui::Checkbox("Teinter les dépôts", &p.tint);
-        ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.02f, 0.39f, 0.39f, 1));
-        if (ImGui::Button("Lancer la simulation", ImVec2(-1, 36)))
-        {
-            thermalRunning = false;
-            p.start(*terrain);
-        }
-        ImGui::PopStyleColor();
-        if (!p.error.empty()) ImGui::TextWrapped("%s", p.error.c_str());
-        ImGui::TextDisabled("Paramètres illustratifs  /  grille 257 x 257 max.");
-        return;
-    }
-
-    const char* status = p.before ? "Relief initial" : p.stopped() ? "Arrêtée" : !p.playing() ? "En pause" :
-                         !p.hasSurface() ? "Calcul en cours..." : "En cours";
-    ImGui::Text("%s", status);
-    ImGui::SameLine(175);
-    ImGui::TextDisabled("Grille %d x %d", p.width(), p.height());
-    ImGui::Spacing();
-    const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    if (!p.stopped())
-    {
-        ImGui::BeginDisabled(p.before);
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.02f, 0.39f, 0.39f, 1));
-        if (ImGui::Button(p.playing() ? "Pause" : "Reprendre", ImVec2(w, 32))) p.pause(p.playing());
-        ImGui::PopStyleColor();
+        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
+        ImGui::BeginDisabled(comparing);
+        if (actionButton(paused ? "Reprendre" : "Pause", half, green)) togglePause();
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.63f, 0.22f, 0.13f, 1));
-        if (ImGui::Button("Arrêter", ImVec2(-1, 32))) p.stop();
-        ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fige le relief affiché. Pour reprendre plus tard, utilise Pause.");
-        speedControl(p);
+        if (actionButton("Arrêter", -1, red))
+        {
+            if (talus) talusState = Playback::Stopped;
+            else relief.stop();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Conserver le relief final. Pour continuer plus tard, utilise Pause.");
+    }
+    if (stopped)
+    {
+        ImGui::TextWrapped("Résultat conservé à l'écran. Restaure le terrain initial pour un nouvel essai.");
+        if (actionButton("Restaurer le terrain", -1, green)) restoreTerrain = true;
+    }
+
+    if (talus)
+    {
+        if (!ready)
+        {
+            ImGui::Text("Itérations terminées   %d", thermalCurrentStep);
+            ImGui::Text("Cellules modifiées     %d", thermalCellsModified);
+        }
+        ImGui::BeginDisabled(!ready);
+        DrawTalusSettings();
+        ImGui::EndDisabled();
     }
     else
     {
-        ImGui::TextWrapped("Le relief reste affiché. Restaure le terrain pour recommencer ou changer de modèle.");
+        if (!stopped)
+        {
+            ImGui::SliderFloat("Vitesse", &relief.speed, .1f, 3.f, "%.2f x", ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Vitesse de lecture du résultat.");
+        }
+        ImGui::BeginDisabled(!ready);
+        ImGui::SliderFloat("Écart jour/nuit", &relief.dayRange, 0, 40, "%.1f °C", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::EndDisabled();
+        if (ready && relief.dayRange == 0.f) ImGui::TextWrapped("Sans écart thermique, le terrain initial reste stable.");
+        ImGui::Checkbox("Teinter les dépôts", &relief.tint);
+        if (!ready)
+        {
+            ImGui::BeginDisabled(!relief.hasSurface());
+            if (ImGui::Button(comparing ? "Voir le résultat" : "Voir avant", ImVec2(-1, 26)))
+                relief.before = !relief.before;
+            ImGui::EndDisabled();
+            ImGui::Separator();
+            if (relief.completed() == 0)
+                ImGui::TextDisabled("Aucun pas terminé pour le moment.");
+            else
+            {
+                const auto& f = relief.current();
+                ImGui::TextDisabled("Dernier pas terminé   /   Grille %d x %d", relief.width(), relief.height());
+                ImGui::Text("Ruptures       %llu", static_cast<unsigned long long>(f.balance.events));
+                ImGui::Text("Débris         %.3f m³", f.balance.debrisM3);
+                ImGui::Text("Écart de masse %.2e kg", f.balance.massErrorKg);
+                ImGui::TextColored(accent, "Variation      %+.3f à %+.3f m", f.low, f.high);
+                if (!f.balance.events && relief.playing())
+                    ImGui::TextWrapped("Aucune nouvelle rupture à ce pas. Le calcul continue.");
+            }
+        }
+        if (!relief.error.empty()) ImGui::TextWrapped("%s", relief.error.c_str());
     }
 
-    ImGui::BeginDisabled(!p.hasSurface());
-    if (ImGui::Button(p.before ? "Voir le résultat" : "Voir avant", ImVec2(w, 26))) p.before = !p.before;
-    ImGui::SameLine();
-    ImGui::Checkbox("Teinter les dépôts", &p.tint);
-    ImGui::EndDisabled();
-    if (!p.error.empty()) ImGui::TextWrapped("%s", p.error.c_str());
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-    const auto& f = p.current();
-    ImGui::TextDisabled("Dernier pas de calcul terminé");
-    ImGui::Text("Ruptures       %llu", static_cast<unsigned long long>(f.balance.events));
-    ImGui::Text("Débris         %.3f m³", f.balance.debrisM3);
-    ImGui::Text("Écart masse    %.2e kg", f.balance.massErrorKg);
-    ImGui::TextColored(accent, "Variation      %+.3f à %+.3f m", f.low, f.high);
-    if (p.completed() && !f.balance.events && p.playing())
-        ImGui::TextWrapped("Aucune nouvelle rupture à ce pas. Le calcul continue.");
-    if (p.stopped())
+    if (ready)
     {
         ImGui::Spacing();
-        if (ImGui::Button("Restaurer le terrain", ImVec2(-1, 30))) p.reset();
+        ImGui::Separator();
+        ImGui::TextWrapped("Le calcul continue jusqu'au clic sur « Arrêter ».");
+        if (actionButton("Lancer la simulation", -1, green))
+        {
+            if (talus)
+            {
+                initialHeights = *terrain.getData();
+                talusState = Playback::Running;
+            }
+            else relief.start(terrain);
+        }
+        if (ImGui::Button("Changer de modèle", ImVec2(-1, 30))) model = Model::None;
+        if (!talus) ImGui::TextDisabled("Paramètres illustratifs  /  grille 257 x 257 max.");
     }
 }

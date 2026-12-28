@@ -4,6 +4,7 @@
 #include "imgui.h"
 #include "ReliefPlayer.hpp"
 #include <glm/glm.hpp>
+#include <vector>
 
 struct GLFWwindow;
 class Terrain;
@@ -46,13 +47,23 @@ class Gui
     bool showWelcomeScreen = true;
     bool showConfigScreen = false;
 
-    ReliefPlayer relief;
-    int erosionModel = 0; // 0 thermo-mécanique, 1 talus classique
-    bool autoRelief = false, focusRelief = false;
-    void DrawReliefPanel(Terrain* terrain);
+    enum class Model { None, Thermomechanical, Talus };
+    enum class Playback { Ready, Running, Paused, Stopped };
 
+    Model model = Model::None;
+    ReliefPlayer relief;
+    Playback talusState = Playback::Ready;
+    Playback playback() const;
+    void togglePause();
+    void resetPlayback();
+    void DrawSimulationPanel(Terrain& terrain);
+    void DrawTalusSettings();
+
+    // Le talus modifie directement le terrain. Conserver une copie uniquement pendant cet essai.
+    std::vector<float> initialHeights;
+    bool focusSettings = false;
     bool startGeneration = false;
-    bool resetSimulation = false;
+    bool restoreTerrain = false;
 
     int selectedMethod = GEN_HEIGHTMAP;
     int selectedImage = 0;
@@ -79,13 +90,11 @@ class Gui
     float perlinPersistence = 0.5f;
     float perlinLacunarity = 2.0f;
 
-    bool isPaused = false;
     float timeSpeed = 1.0f;
 
     float verticalScale = 1.0f;
     float terrainColor[3] = {0.3f, 0.5f, 0.3f};
 
-    bool thermalRunning = false;
     int thermalCurrentStep = 0;
     int thermalCellsModified = 0;
 
